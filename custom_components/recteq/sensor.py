@@ -42,6 +42,7 @@ class RecTeqSensor(RecTeqEntity, SensorEntity):
     @property
     def native_value(self) -> Any:
         v = self._dp_value
-        if self._zero_is_none and v in (0, None):
+        # Deck Boss probes: 0 = unplugged, 999 = just plugged in / no reading yet
+        if self._zero_is_none and v in (0, 999, None):
             return None
         return v
