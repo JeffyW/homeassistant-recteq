@@ -18,10 +18,17 @@ import voluptuous as vol
 from aiohttp import ClientError
 from homeassistant import config_entries
 from homeassistant.const import CONF_PASSWORD
+from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
+from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
+    CONF_COOK_LOG,
+    CONF_COOK_LOG_COLUMNS,
+    CONF_COOK_LOG_INTERVAL,
+    CONF_COOK_LOG_SUMMARY,
+    DEFAULT_COOK_LOG_INTERVAL,
     CONF_DEVICE_ID,
     CONF_DEVICE_NAME,
     CONF_EMAIL,
@@ -44,6 +51,11 @@ _LOGGER = logging.getLogger(__name__)
 
 class RecTeqConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: config_entries.ConfigEntry) -> "RecTeqOptionsFlow":
+        return RecTeqOptionsFlow()
 
     def __init__(self) -> None:
         self._email: str | None = None
@@ -154,3 +166,22 @@ class RecTeqConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 CONF_PRODUCT_ID: d.product_id,
             },
         )
+
+
+class RecTeqOptionsFlow(config_entries.OptionsFlow):
+    """Options: the cook log (see cook_log.py)."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        o = self.config_entry.options
+        entities = selector.EntitySelector(selector.EntitySelectorConfig(multiple=True))
+        schema = vol.Schema({
+            vol.Required(CONF_COOK_LOG, default=o.get(CONF_COOK_LOG, True)): bool,
+            vol.Required(CONF_COOK_LOG_INTERVAL,
+                         default=o.get(CONF_COOK_LOG_INTERVAL, DEFAULT_COOK_LOG_INTERVAL)):
+                vol.All(vol.Coerce(int), vol.Range(min=5, max=300)),
+            vol.Optional(CONF_COOK_LOG_COLUMNS, default=o.get(CONF_COOK_LOG_COLUMNS, [])): entities,
+            vol.Optional(CONF_COOK_LOG_SUMMARY, default=o.get(CONF_COOK_LOG_SUMMARY, [])): entities,
+        })
+        return self.async_show_form(step_id="init", data_schema=schema)

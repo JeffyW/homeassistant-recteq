@@ -34,5 +34,23 @@
       "already_configured": "This grill is already set up.",
       "no_supported_devices": "No supported RecTeq grills on this account."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Cook log",
+        "description": "While the grill is on, record a row every few seconds to /config/recteq/cooks/<date_time>.csv, and a summary (.json) when it turns off. A cook interrupted by a Home Assistant restart continues in the same file.",
+        "data": {
+          "cook_log": "Record cooks",
+          "cook_log_interval": "Seconds between rows",
+          "cook_log_columns": "Extra columns (entities recorded in every row)",
+          "cook_log_summary_entities": "Summary entities (recorded when the cook ends)"
+        },
+        "data_description": {
+          "cook_log_columns": "For example probe target helpers.",
+          "cook_log_summary_entities": "For example meat type and weight helpers."
+        }
+      }
+    }
   }
 }

@@ -63,6 +63,13 @@ CONF_LOCAL_KEY = "local_key"
 CONF_HOST = "host"
 CONF_DEVICE_NAME = "device_name"
 
+# -- Options: cook log (see cook_log.py) --
+CONF_COOK_LOG = "cook_log"
+CONF_COOK_LOG_INTERVAL = "cook_log_interval"
+CONF_COOK_LOG_COLUMNS = "cook_log_columns"
+CONF_COOK_LOG_SUMMARY = "cook_log_summary_entities"
+DEFAULT_COOK_LOG_INTERVAL = 15  # seconds between rows
+
 # ── DualFire 2000 DP map ───────────────────────────────────────────────────
 # DP -> entity descriptor. Used by every platform module. New RecTeq models
 # get a new map here; product_id from the cloud API picks the right one.

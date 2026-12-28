@@ -1,74 +1,29 @@
-# RecTeq for Home Assistant
+# Jeff-Wight
+Repo for info about my private life, such as family, friends, home, home automation, etc.  Useful for AI to store information and help me be more productive.
 
-Local-only Home Assistant integration for RecTeq Wi-Fi grills (DualFire 2000 and Deck Boss 590, with more models to come).
+## Context
 
-After a one-time login with your RecTeq app credentials, this integration talks to the grill **directly over your local network** — no cloud round-trips, sub-second response, and it keeps working when your internet goes down.
+- [People](People/README.md): family relationships, birthdays, and context for gift planning.
+- [Gifts](Gifts/README.md): gift-planning instructions, preferences, and current directions.
+- [Home Automation](Home%20Automation/README.md): network, NAS, smart-home devices, and optimization decisions.
 
-<p align="center">
-  <img src="docs/dashboard.jpg" alt="BBQ dashboard mid-cook on the Home Assistant Companion app" width="320">
-</p>
+## Cook log
 
-## What you get
+While the grill is on, the integration records the cook to
+`<config>/recteq/cooks/<YYYY-MM-DD_HHMM>.csv`: one row every 15 seconds
+(configurable) with every numeric reading (setpoint, pit temp, probes, ...).
+When the grill turns off it writes a `.json` summary (start, end, duration,
+setpoint changes, peaks). Rows are flushed as they're written, and the cook in
+progress is remembered across restarts: if Home Assistant restarts mid-cook,
+the same cook continues; if the grill was turned off meanwhile, the cook is
+closed at its last row. Cooks under 10 minutes are discarded.
 
-For the DualFire 2000:
+Options (Settings > Devices & services > RecTeq > Configure):
 
-- **Switches** — Left and Right burners
-- **Numbers** — Setpoints (180–700 °F), min feed rate, temperature calibration
-- **Sensors** — Pit temps (left/right), four meat probes (A–D)
-- **Binary sensors** — Three error flags per side (problem device class — show red on dashboards)
+- **Record cooks** on/off, and **seconds between rows**.
+- **Extra columns**: any entities to record in every row (e.g. probe target helpers).
+- **Summary entities**: any entities to record in the summary when the cook
+  ends (e.g. meat type and weight helpers).
 
-All grouped under one device in HA's device registry, native °F (so HA's metric locale doesn't auto-convert your cook temps to °C).
-
-For the Deck Boss 590:
-
-- **Switch** — Power
-- **Numbers** — Setpoint (180–500 °F), min feed rate (%), temperature calibration
-- **Sensors** — Pit temp, two meat probes (A–B; unknown while unplugged)
-- **Binary sensors** — Three error flags (problem device class)
-
-## Install
-
-### Via HACS (recommended)
-
-1. HACS → ⋮ → **Custom repositories** → add `https://github.com/macsux/homeassistant-recteq`, type **Integration**.
-2. Search **RecTeq** → Download.
-3. Restart Home Assistant.
-4. **Settings → Devices & Services → Add Integration → RecTeq**.
-5. Enter your RecTeq app email + password. Done.
-
-### Manual
-
-Copy `custom_components/recteq/` into your HA config dir's `custom_components/`, restart, then add the integration from the UI.
-
-## How the auth works (short version)
-
-The integration logs in to RecTeq's branded Tuya OEM API (`a1.tuyaus.com`) with your credentials, then calls `tuya.m.location.list` to enumerate your homes and `tuya.m.my.group.device.list` (with `gid` as a URL param) to enumerate the devices in each home — that's where each grill's `localKey` comes from. From that point on, all communication is direct over your LAN using Tuya's 3.4 protocol. The cloud is only contacted again if the localKey rotates (rare; the integration auto-detects and silently refreshes).
-
-The OEM API client ID, app secret, and signing keys are constants extracted from the official RecTeq Android app — they are app-level identifiers, not user secrets, and are baked into this integration so the user only ever needs their own account credentials.
-
-After cloud listing, we still UDP-scan the local network to discover the grill's current LAN IP. This works on Linux / HAOS / Pi installs out of the box. On Docker Desktop for macOS or Windows the bridge network swallows broadcasts, so a manual IP entry step appears as a fallback.
-
-## Supported devices
-
-| Model | Product ID | Status |
-|---|---|---|
-| DualFire 2000 | `q5utybemjsoh72nx` | ✅ |
-| Deck Boss 590 | `js3ouva4uggbifzo` | ✅ |
-| Bullseye, RT-700, RT-1250, etc. | — | Open an issue with your `productId` from `Settings → Devices & Services → RecTeq → Diagnostic` |
-
-Adding a new model is a small PR — append a DP map to `const.PRODUCT_DP_MAPS`. Issues with diagnostic dumps welcome.
-
-## Local-only requirements
-
-- Grill on the same LAN as Home Assistant (no VLAN isolation between them)
-- Outbound HTTPS to `a1.tuyaus.com` from HA, **only** at config time and for occasional key refresh — runtime is 100% local
-- UDP discovery on ports 6666–6667 from the grill (it broadcasts every few seconds; the integration auto-detects the IP)
-
-## License
-
-MIT — see [LICENSE](LICENSE).
-
-## Acknowledgments
-
-- [tinytuya](https://github.com/jasonacox/tinytuya) — local Tuya protocol library this integration builds on.
-- The RecTeq community on r/RecTeq for confirmation of DP semantics across models.
+Events `recteq_cook_started` and `recteq_cook_finished` carry the file paths,
+for automations that want to add their own processing.
