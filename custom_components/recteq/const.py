@@ -142,7 +142,18 @@ PRODUCT_DP_MAPS = {
     "js3ouva4uggbifzo": DECKBOSS_DPS,  # Deck Boss 590
 }
 
-PLATFORMS = ["switch", "sensor", "number", "binary_sensor"]
+# Product ID -> thermostat (climate entity) DPs. Shows the grill like a
+# thermostat: pit temp as current, setpoint as target, power as Heat/Off.
+CLIMATE_MAPS = {
+    "js3ouva4uggbifzo": {"power": 1, "setpoint": 101, "current": 102,
+                         "min": 180, "max": 500, "step": 5},  # Deck Boss 590
+}
+
+PLATFORMS = ["switch", "sensor", "number", "binary_sensor", "climate"]
+
+def climate_for_entry(entry):
+    """Thermostat DP map for a config entry, or None if the model has none."""
+    return CLIMATE_MAPS.get(entry.data.get(CONF_PRODUCT_ID) or DEFAULT_PRODUCT_ID)
 
 
 def dps_for_entry(entry):
