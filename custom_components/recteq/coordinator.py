@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from aiohttp import ClientError
@@ -21,6 +21,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_DEVICE_ID,
@@ -40,12 +41,14 @@ _LOGGER = logging.getLogger(__name__)
 class RecTeqCoordinator(DataUpdateCoordinator[dict[int, Any]]):
     """Coordinator for one RecTeq grill — owns one tinytuya socket."""
 
-    # Tolerate this many consecutive transient failures before escalating to
-    # the heavy "rescan LAN / refresh local key" recovery path. tinytuya's
-    # `status()` will occasionally return an error-dict instead of raising
-    # (e.g. when a packet collides with a phone-app poll); silently riding
-    # over those keeps the dashboard from flashing "unavailable".
-    _CONSECUTIVE_FAILS_BEFORE_RECOVERY = 5
+    # On a failed poll, back off from DEFAULT_SCAN_INTERVAL to this interval
+    # (gives the grill room to recover, e.g. when the phone app connects) and
+    # keep last-good data. Only mark entities unavailable after
+    # _UNAVAILABLE_AFTER of continuous failures. Re-scan the LAN for a changed
+    # IP once failures have lasted _RESCAN_AFTER.
+    _BACKOFF_INTERVAL = timedelta(seconds=5)
+    _RESCAN_AFTER = timedelta(seconds=15)
+    _UNAVAILABLE_AFTER = timedelta(seconds=60)
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         super().__init__(
@@ -58,7 +61,8 @@ class RecTeqCoordinator(DataUpdateCoordinator[dict[int, Any]]):
         self._device = None  # tinytuya.OutletDevice — created lazily on first poll
         self._lock = asyncio.Lock()  # serialize set_dp + status calls
         self._key_refreshed_once = False  # avoid infinite refresh loops
-        self._consecutive_fails = 0
+        self._fail_since: datetime | None = None
+        self._rescanned = False
 
     @property
     def host(self) -> str:
@@ -78,8 +82,8 @@ class RecTeqCoordinator(DataUpdateCoordinator[dict[int, Any]]):
         async with self._lock:
             try:
                 data = await self.hass.async_add_executor_job(self._poll_once)
-                self._consecutive_fails = 0
                 self._key_refreshed_once = False
+                self._on_success()
                 return data
             except _AuthFailed:
                 if self._key_refreshed_once:
@@ -90,28 +94,47 @@ class RecTeqCoordinator(DataUpdateCoordinator[dict[int, Any]]):
                 self._device = None  # force reconnect with new key
                 return await self.hass.async_add_executor_job(self._poll_once)
             except _Transient as exc:
-                # Single transient hiccup — keep last-good data so entities
-                # don't flash unavailable. Only escalate to a full LAN
-                # rescan after several in a row (real outage).
-                self._consecutive_fails += 1
-                if self._consecutive_fails < self._CONSECUTIVE_FAILS_BEFORE_RECOVERY:
-                    _LOGGER.debug(
-                        "transient poll failure %d/%d (%s)",
-                        self._consecutive_fails,
-                        self._CONSECUTIVE_FAILS_BEFORE_RECOVERY,
-                        exc,
-                    )
-                    return self.data or {}
-                _LOGGER.info("device quiet for %ds — re-scanning LAN", self._consecutive_fails)
-                new_ip = await discover_lan_ip(self.device_id, timeout=4.0)
-                if new_ip and new_ip != self.host:
-                    self.hass.config_entries.async_update_entry(
-                        self._entry,
-                        data={**self._entry.data, CONF_HOST: new_ip},
-                    )
-                    self._device = None
-                    return await self.hass.async_add_executor_job(self._poll_once)
-                raise UpdateFailed(f"device unreachable at {self.host}")
+                return await self._on_transient(exc)
+
+    def _on_success(self) -> None:
+        if self._fail_since is not None:
+            _LOGGER.debug(
+                "poll recovered after %.0fs", (dt_util.utcnow() - self._fail_since).total_seconds()
+            )
+        self._fail_since = None
+        self._rescanned = False
+        self.update_interval = timedelta(seconds=DEFAULT_SCAN_INTERVAL)
+
+    async def _on_transient(self, exc: Exception) -> dict[int, Any]:
+        now = dt_util.utcnow()
+        if self._fail_since is None:
+            self._fail_since = now
+        failing_for = now - self._fail_since
+        self.update_interval = self._BACKOFF_INTERVAL
+        _LOGGER.debug("poll failed (failing for %.0fs): %s", failing_for.total_seconds(), exc)
+
+        if failing_for >= self._RESCAN_AFTER and not self._rescanned:
+            self._rescanned = True
+            _LOGGER.info("device quiet for %.0fs; re-scanning LAN", failing_for.total_seconds())
+            new_ip = await discover_lan_ip(self.device_id, timeout=4.0)
+            if new_ip and new_ip != self.host:
+                _LOGGER.info("device moved %s -> %s", self.host, new_ip)
+                self.hass.config_entries.async_update_entry(
+                    self._entry,
+                    data={**self._entry.data, CONF_HOST: new_ip},
+                )
+                self._device = None
+                try:
+                    data = await self.hass.async_add_executor_job(self._poll_once)
+                except _Transient:
+                    pass
+                else:
+                    self._on_success()
+                    return data
+
+        if failing_for < self._UNAVAILABLE_AFTER:
+            return self.data or {}
+        raise UpdateFailed(f"device unreachable at {self.host} for {failing_for.total_seconds():.0f}s: {exc}")
 
     def _poll_once(self) -> dict[int, Any]:
         """Sync — runs in executor. Returns {dp_id: value}."""
