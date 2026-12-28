@@ -113,7 +113,9 @@ DUALFIRE_DPS = [
 # -- Deck Boss 590 DP map (product js3ouva4uggbifzo) --
 # Verified against a live grill and the RecTeq app: 1 power, 101 setpoint,
 # 102 pit temp, 103/104 probes (0 = unplugged), 105 min feed rate in tenths
-# of a percent (35 = 3.5 %), 106 calibration, 107-109 error flags.
+# of a percent (35 = 3.5 %), 106 calibration, 107-109 error flags
+# (ER-1 power failure, ER-2 failed to ignite: no 180 F within 30 min, ER-3 RTD
+# sensor fault or overheat; modern WiFi controllers).
 # Single-burner layout of the DualFire map. Probe targets are app-side only.
 DECKBOSS_DPS = [
     (1, "switch", "power", "Power", {}),
@@ -129,9 +131,9 @@ DECKBOSS_DPS = [
      {"min": 0.5, "max": 25, "step": 0.1, "unit": "%", "scale": 10}),  # DP is tenths: 35 = 3.5 % (RecTeq app)
     (106, "number", "calibration", "Temp Calibration",
      {"min": -25, "max": 25, "step": 1, "unit": "°F"}),
-    (107, "binary_sensor", "error_1", "Error 1", {"device_class": "problem"}),
-    (108, "binary_sensor", "error_2", "Error 2", {"device_class": "problem"}),
-    (109, "binary_sensor", "error_3", "Error 3", {"device_class": "problem"}),
+    (107, "binary_sensor", "error_1", "Power failure (ER-1)", {"device_class": "problem"}),
+    (108, "binary_sensor", "error_2", "Failed to ignite (ER-2)", {"device_class": "problem"}),
+    (109, "binary_sensor", "error_3", "Overheat / sensor fault (ER-3)", {"device_class": "problem"}),
 ]
 
 DEFAULT_PRODUCT_ID = "q5utybemjsoh72nx"
