@@ -34,9 +34,9 @@ class RecTeqEntity(CoordinatorEntity[RecTeqCoordinator]):
         super().__init__(coordinator)
         self._dp = dp
         self._slug = slug
-        # HA prefixes this with the device name in the entity_id; the visible
-        # name here is just the entity portion, e.g. "BBQ Left Burner".
-        self._attr_name = f"BBQ {friendly_name}"
+        # HA prefixes this with the device name; the visible name here is just
+        # the entity portion, e.g. "Pit Temp" (local change: no "BBQ" prefix).
+        self._attr_name = friendly_name
         self._attr_unique_id = f"{entry.data['device_id']}_{dp}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.data["device_id"])},
