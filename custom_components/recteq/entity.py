@@ -52,4 +52,7 @@ class RecTeqEntity(CoordinatorEntity[RecTeqCoordinator]):
 
     @property
     def available(self) -> bool:
+        # Unplugged (off and not answering): stay available, report off/blank.
+        if self.coordinator.unplugged:
+            return True
         return super().available and self._dp_value is not None

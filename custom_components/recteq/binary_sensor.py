@@ -18,11 +18,13 @@ async def async_setup_entry(
 ) -> None:
     coord: RecTeqCoordinator = hass.data[DOMAIN][entry.entry_id]
     dps = dps_for_entry(entry)
-    add_entities(
+    entities: list[BinarySensorEntity] = [
         RecTeqBinarySensor(coord, entry, dp, slug, friendly, extras)
         for dp, plat, slug, friendly, extras in dps
         if plat == "binary_sensor"
-    )
+    ]
+    entities.append(RecTeqConnection(coord, entry))
+    add_entities(entities)
 
 
 class RecTeqBinarySensor(RecTeqEntity, BinarySensorEntity):
@@ -33,5 +35,25 @@ class RecTeqBinarySensor(RecTeqEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool | None:
+        if self.coordinator.unplugged:
+            return False
         v = self._dp_value
         return None if v is None else bool(v)
+
+
+class RecTeqConnection(RecTeqEntity, BinarySensorEntity):
+    """Whether the grill answers on the LAN (Connected / Disconnected)."""
+
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+
+    def __init__(self, coord, entry) -> None:
+        super().__init__(coord, entry, 0, "connection", "Connection")
+        self._attr_unique_id = f"{entry.data['device_id']}_connection"
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def is_on(self) -> bool | None:
+        return self.coordinator.connected

@@ -32,6 +32,7 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     PROTOCOL_VERSION,
+    dps_for_entry,
 )
 from .oem_api import OemApiClient, OemApiError, discover_lan_ip
 
@@ -63,6 +64,15 @@ class RecTeqCoordinator(DataUpdateCoordinator[dict[int, Any]]):
         self._key_refreshed_once = False  # avoid infinite refresh loops
         self._fail_since: datetime | None = None
         self._rescanned = False
+        self._power_dps = [dp for dp, plat, *_ in dps_for_entry(entry) if plat == "switch"]
+        # Whether the grill answers: True after a good poll, False once polls
+        # have failed for _UNAVAILABLE_AFTER, None until the first result.
+        self.connected: bool | None = None
+        # The grill stopped answering while it was off (normally: unplugged
+        # after a cook). Entities stay available and report "off" with blank
+        # readings instead of going unavailable. If it stops answering while
+        # on, that's a real dropout and entities go unavailable as before.
+        self.unplugged = False
 
     @property
     def host(self) -> str:
@@ -101,8 +111,12 @@ class RecTeqCoordinator(DataUpdateCoordinator[dict[int, Any]]):
             _LOGGER.debug(
                 "poll recovered after %.0fs", (dt_util.utcnow() - self._fail_since).total_seconds()
             )
+        if self.unplugged:
+            _LOGGER.info("grill is reachable again")
         self._fail_since = None
         self._rescanned = False
+        self.connected = True
+        self.unplugged = False
         self.update_interval = timedelta(seconds=DEFAULT_SCAN_INTERVAL)
 
     async def _on_transient(self, exc: Exception) -> dict[int, Any]:
@@ -134,6 +148,13 @@ class RecTeqCoordinator(DataUpdateCoordinator[dict[int, Any]]):
 
         if failing_for < self._UNAVAILABLE_AFTER:
             return self.data or {}
+        self.connected = False
+        was_on = any(bool((self.data or {}).get(dp)) for dp in self._power_dps)
+        if self.unplugged or not was_on:
+            if not self.unplugged:
+                _LOGGER.info("grill was off and stopped answering; treating it as unplugged")
+            self.unplugged = True
+            return {dp: False for dp in self._power_dps}
         raise UpdateFailed(f"device unreachable at {self.host} for {failing_for.total_seconds():.0f}s: {exc}")
 
     def _poll_once(self) -> dict[int, Any]:
